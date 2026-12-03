@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedSim OSCE - Simulador Cirúrgico</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome para ícones médicos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+        }
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Animação do monitor cardíaco */
+        @keyframes pulse-ecg {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.15); }
+            100% { transform: scale(1); }
+        }
+        .animate-heart {
+            animation: pulse-ecg 0.8s infinite;
+        }
+        /* Efeito de zona de soltura (Dropzone) */
+        .drop-zone-active {
+            box-shadow: 0 0 25px rgba(56, 189, 248, 0.6);
+            border-color: #38bdf8 !important;
+            background-color: rgba(56, 189, 248, 0.1);
+        }
+        .drop-zone-error {
+            animation: shake 0.4s ease-in-out;
+            box-shadow: 0 0 25px rgba(239, 68, 68, 0.8);
+            border-color: #ef4444 !important;
+        }
+        .drop-zone-success {
+            box-shadow: 0 0 25px rgba(34, 197, 94, 0.8);
+            border-color: #22c55e !important;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px); }
+            75% { transform: translateX(8px); }
+        }
+        /* Barra de rolagem customizada */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569; 
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b; 
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Cabeçalho Superior -->
+    <header class="bg-slate-800 border-b border-slate-700 px-4 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30 shadow-md">
+        <div class="flex items-center gap-3">
+            <div class="bg-sky-500/20 text-sky-400 p-2.5 rounded-xl border border-sky-500/30">
+                <i class="fa-solid fa-user-doctor text-xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg sm:text-xl tracking-tight text-white">MedSim <span class="text-sky-400">OSCE</span></h1>
+                <p class="text-xs text-slate-400">Treinamento Prático de Cirurgia & Emergência</p>
+            </div>
+        </div>
+
+        <!-- Seletor de Modo -->
+        <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-700">
+            <button id="btn-mode-sim" onclick="setMode('sim')" class="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-sky-600 text-white shadow">
+                <i class="fa-solid fa-hand-holding-medical"></i>
+                <span>Simulação no Paciente</span>
+            </button>
+            <button id="btn-mode-study" onclick="setMode('study')" class="px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-list-check"></i>
+                <span>Checklist Passo a Passo</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Barra de Seleção de Procedimentos -->
+    <div class="bg-slate-800/60 border-b border-slate-700/80 px-4 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                <i class="fa-solid fa-stethoscope text-sky-400"></i> Procedimento Atual:
+            </label>
+            <div class="flex flex-wrap gap-2" id="procedure-selector">
+                <!-- Botões gerados via JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Conteúdo Principal -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 flex flex-col">
+
+        <!-- ========================================== -->
+        <!-- MODO 1: SIMULAÇÃO NO PACIENTE              -->
+        <!-- ========================================== -->
+        <div id="view-sim" class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            <!-- Coluna Esquerda: Caso Clínico & Monitor Multiparamétrico -->
+            <div class="lg:col-span-3 flex flex-col gap-4">
+                <!-- Monitor Multiparamétrico -->
+                <div class="bg-slate-950 border-2 border-slate-800 rounded-2xl p-4 shadow-inner">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-3">
+                        <span class="text-xs font-mono-tech text-slate-400 uppercase">Monitor Sinais Vitais</span>
+                        <span id="patient-status-badge" class="px-2 py-0.5 text-xs font-bold rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">ESTÁVEL</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3 font-mono-tech">
+                        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+                            <div class="text-xs text-emerald-500 flex justify-between">
+                                <span>FC (bpm)</span>
+                                <i class="fa-solid fa-heart animate-heart"></i>
+                            </div>
+                            <div id="vital-hr" class="text-2xl font-bold text-emerald-400 mt-1">88</div>
+                        </div>
+                        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+                            <div class="text-xs text-sky-500 flex justify-between">
+                                <span>SpO2 (%)</span>
+                                <i class="fa-solid fa-lungs"></i>
+                            </div>
+                            <div id="vital-spo2" class="text-2xl font-bold text-sky-400 mt-1">98%</div>
+                        </div>
+                        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+                            <div class="text-xs text-rose-500">PA (mmHg)</div>
+                            <div id="vital-bp" class="text-lg font-bold text-rose-400 mt-1">120/80</div>
+                        </div>
+                        <div class="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+                            <div class="text-xs text-amber-500">FR (irpm)</div>
+                            <div id="vital-rr" class="text-lg font-bold text-amber-400 mt-1">16</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Caso Clínico & Objetivo -->
+                <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 flex-1 flex flex-col justify-between">
+                    <div>
+                        <h2 class="text-sm font-bold text-sky-400 uppercase tracking-wider mb-2 flex items-center gap-2">
+                            <i class="fa-solid fa-clipboard-user"></i> Cenário Clínico
+                        </h2>
+                        <p id="sim-scenario" class="text-sm text-slate-300 leading-relaxed mb-4">
+                            <!-- Preenchido via JS -->
+                        </p>
+                        
+                        <div class="bg-slate-900/70 rounded-xl p-3 border border-slate-700/80 mb-3">
+                            <div class="text-xs text-slate-400 mb-1">Progresso do Procedimento:</div>
+                            <div class="w-full bg-slate-700 rounded-full h-2.5 mb-2">
+                                <div id="sim-progress-bar" class="bg-sky-500 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                            <div class="flex justify-between text-xs font-medium">
+                                <span id="sim-step-counter" class="text-sky-400">Passo 0 de 0</span>
+                                <span id="sim-errors-counter" class="text-rose-400">Erros: 0</span>
+                            </div>
+                        </div>
+
+                        <!-- Dica de Posicionamento / Passo Atual -->
+                        <div id="sim-hint-box" class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="text-xs font-bold text-amber-400"><i class="fa-solid fa-lightbulb"></i> Orientação Atual</span>
+                                <button onclick="toggleHint()" class="text-xs text-amber-300 underline hover:text-amber-200" id="btn-toggle-hint">Ocultar Dica</button>
+                            </div>
+                            <p id="sim-current-instruction" class="text-xs text-amber-100/90 leading-relaxed">
+                                <!-- Instrução do passo atual -->
+                            </p>
+                        </div>
+                    </div>
+
+                    <button onclick="resetSimulation()" class="mt-4 w-full py-2.5 px-4 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-sm font-medium transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-rotate-right"></i> Reiniciar Paciente
+                    </button>
+                </div>
+            </div>
+
+            <!-- Coluna Central: O Paciente (Boneco Interativo) -->
+            <div class="lg:col-span-5 bg-slate-800 border border-slate-700 rounded-2xl p-4 flex flex-col items-center justify-between relative overflow-hidden">
+                <div class="w-full flex justify-between items-center z-10">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700">
+                        <i class="fa-solid fa-bed-pulse text-sky-400 mr-1"></i> Mesa Cirúrgica
+                    </span>
+                    <span id="anatomical-target-badge" class="text-xs font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-lg">
+                        Alvo: --
+                    </span>
+                </div>
+
+                <!-- Área Interativa do Boneco SVG -->
+                <div id="patient-dropzone" class="relative w-full max-w-[340px] flex-1 flex items-center justify-center my-2 rounded-2xl border-2 border-dashed border-slate-600 transition-all duration-200 p-2">
+                    
+                    <!-- Feedback Flutuante sobre o Paciente -->
+                    <div id="patient-feedback-toast" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl text-xs font-bold shadow-lg text-center w-11/12 transition-all">
+                    </div>
+
+                    <!-- SVG do Boneco / Paciente -->
+                    <svg id="patient-svg" viewBox="0 0 300 420" class="w-full h-full max-h-[380px] drop-shadow-xl">
+                        <!-- Maca / Campo -->
+                        <rect x="25" y="10" width="250" height="400" rx="20" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+                        
+                        <!-- Silhueta do Paciente (Pele) -->
+                        <!-- Cabeça e Pescoço -->
+                        <ellipse cx="150" cy="65" rx="34" ry="42" fill="#fed7aa" stroke="#fdba74" stroke-width="2"/>
+                        <rect x="134" y="100" width="32" height="30" fill="#fed7aa"/>
+                        
+                        <!-- Tronco e Ombros -->
+                        <path d="M 85 135 Q 150 120 215 135 L 225 270 Q 150 280 75 270 Z" fill="#fed7aa" stroke="#fdba74" stroke-width="2"/>
+                        
+                        <!-- Braços -->
+                        <path d="M 85 135 L 55 255 Q 65 265 75 255 L 92 165" fill="#fed7aa" stroke="#fdba74" stroke-width="2"/>
+                        <path d="M 215 135 L 245 255 Q 235 265 225 255 L 208 165" fill="#fed7aa" stroke="#fdba74" stroke-width="2"/>
+                        
+                        <!-- Pelve e Pernas -->
+                        <path d="M 75 270 L 225 270 L 215 320 L 85 320 Z" fill="#38bdf8" opacity="0.85"/> <!-- Lençol/Roupa íntima cirúrgica -->
+                        <path d="M 88 320 L 82 405 L 135 405 L 145 320 Z" fill="#fed7aa" stroke="#fdba74" stroke-width="2"/>
+                        <path d="M 212 320 L 218 405 L 165 405 L 155 320 Z" fill="#fed7aa" stroke="#fdba74" stroke-width="2"/>
+
+                        <!-- Detalhes Anatômicos Sutis (Clavículas, Esterno, Costelas) -->
+                        <path d="M 110 135 Q 130 142 145 135" fill="none" stroke="#ea580c" stroke-width="1.5" opacity="0.4"/>
+                        <path d="M 190 135 Q 170 142 155 135" fill="none" stroke="#ea580c" stroke-width="1.5" opacity="0.4"/>
+                        <line x1="150" y1="140" x2="150" y2="210" stroke="#ea580c" stroke-width="2" opacity="0.3"/>
+
+                        <!-- Rosto (Olhos / Boca) -->
+                        <g id="face-awake">
+                            <circle cx="138" cy="58" r="2.5" fill="#475569"/>
+                            <circle cx="162" cy="58" r="2.5" fill="#475569"/>
+                            <path d="M 142 78 Q 150 83 158 78" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+                        </g>
+                        <g id="face-sedated" class="hidden">
+                            <path d="M 134 58 Q 138 62 142 58" fill="none" stroke="#475569" stroke-width="2"/>
+                            <path d="M 158 58 Q 162 62 166 58" fill="none" stroke="#475569" stroke-width="2"/>
+                            <ellipse cx="150" cy="80" rx="6" ry="4" fill="#9f1239"/>
+                        </g>
+
+                        <!-- CAMADAS VISUAIS DINÂMICAS DO PROCEDIMENTO -->
+                        <!-- 1. Antissepsia (Clorexidina) -->
+                        <circle id="layer-antisepsis" cx="150" cy="150" r="45" fill="#ea580c" opacity="0" class="transition-opacity duration-500"/>
+                        
+                        <!-- 2. Campo Estéril -->
+                        <g id="layer-drape" opacity="0" class="transition-opacity duration-500">
+                            <rect x="65" y="105" width="170" height="180" rx="8" fill="#0284c7" opacity="0.88"/>
+                            <!-- Janela do campo -->
+                            <circle id="drape-hole" cx="150" cy="150" r="28" fill="#fed7aa" stroke="#0369a1" stroke-width="2"/>
+                        </g>
+
+                        <!-- 3. Alvo Anatômico Pulsante (Guia) -->
+                        <g id="target-marker">
+                            <circle id="target-ring" cx="150" cy="150" r="14" fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 2">
+                                <animateTransform attributeName="transform" type="rotate" from="0 150 150" to="360 150 150" dur="8s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle id="target-dot" cx="150" cy="150" r="4" fill="#ef4444"/>
+                        </g>
+
+                        <!-- 4. Dispositivo Inserido (Cateter / Tubo / Dreno) -->
+                        <g id="layer-device" opacity="0" class="transition-opacity duration-500">
+                            <!-- Desenhado dinamicamente via JS conforme procedimento -->
+                        </g>
+                    </svg>
+                </div>
+
+                <p class="text-xs text-slate-400 text-center">
+                    <i class="fa-solid fa-computer-mouse text-sky-400"></i> <strong>Arraste</strong> o material da mesa para o paciente ou <strong>clique</strong> no item.
+                </p>
+            </div>
+
+            <!-- Coluna Direita: Bandeja de Materiais -->
+            <div class="lg:col-span-4 bg-slate-800 border border-slate-700 rounded-2xl p-4 flex flex-col">
+                <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-3">
+                    <h2 class="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                        <i class="fa-solid fa-kit-medical text-sky-400"></i> Bandeja de Materiais
+                    </h2>
+                    <span class="text-xs text-slate-400">Selecione na ordem correta</span>
+                </div>
+
+                <!-- Grid de Materiais -->
+                <div id="materials-tray" class="grid grid-cols-2 gap-2.5 overflow-y-auto max-h-[460px] pr-1">
+                    <!-- Itens gerados via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- MODO 2: CHECKLIST PASSO A PASSO (ESTUDO)   -->
+        <!-- ========================================== -->
+        <div id="view-study" class="hidden flex-1 flex-col gap-4">
+            <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 sm:p-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-700 pb-4 mb-5">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Protocolo OSCE / Prova Prática</span>
+                        <h2 id="study-title" class="text-2xl font-bold text-white mt-1">--</h2>
+                        <p id="study-subtitle" class="text-sm text-slate-400 mt-1">--</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="toggleAllStudyChecks(true)" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-medium text-white transition">
+                            Marcar Todos
+                        </button>
+                        <button onclick="toggleAllStudyChecks(false)" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl text-xs font-medium text-white transition">
+                            Limpar
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Lista de Anatomia e Pontos de Referência -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-4">
+                        <h3 class="text-xs font-bold uppercase text-amber-400 mb-1.5"><i class="fa-solid fa-compass"></i> Ponto de Referência</h3>
+                        <p id="study-landmark" class="text-sm text-slate-300 leading-relaxed">--</p>
+                    </div>
+                    <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-4">
+                        <h3 class="text-xs font-bold uppercase text-sky-400 mb-1.5"><i class="fa-solid fa-bed"></i> Posicionamento</h3>
+                        <p id="study-position" class="text-sm text-slate-300 leading-relaxed">--</p>
+                    </div>
+                    <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-4">
+                        <h3 class="text-xs font-bold uppercase text-rose-400 mb-1.5"><i class="fa-solid fa-triangle-exclamation"></i> Complicações Principais</h3>
+                        <p id="study-complications" class="text-sm text-slate-300 leading-relaxed">--</p>
+                    </div>
+                </div>
+
+                <!-- Passo a Passo Interativo -->
+                <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-3">Sequência Obrigatória na Prova Prática:</h3>
+                <div id="study-steps-list" class="space-y-2.5">
+                    <!-- Passos gerados via JS -->
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Modal de Conclusão do Procedimento -->
+    <div id="completion-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-md w-full p-6 text-center shadow-2xl transform transition-all">
+            <div class="w-16 h-16 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-500/30 text-3xl">
+                <i class="fa-solid fa-check-double"></i>
+            </div>
+            <h3 class="text-xl font-bold text-white mb-2">Procedimento Concluído!</h3>
+            <p id="modal-summary-text" class="text-sm text-slate-300 mb-5">
+                Você executou todos os passos corretamente e estabilizou o paciente.
+            </p>
+            <div class="bg-slate-900 rounded-xl p-3 mb-6 flex justify-around border border-slate-700">
+                <div>
+                    <div class="text-xs text-slate-400">Desempenho</div>
+                    <div id="modal-score" class="text-lg font-bold text-emerald-400">100%</div>
+                </div>
+                <div class="border-l border-slate-700"></div>
+                <div>
+                    <div class="text-xs text-slate-400">Erros Cometidos</div>
+                    <div id="modal-errors" class="text-lg font-bold text-rose-400">0</div>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="closeModalAndReset()" class="flex-1 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-medium text-sm transition">
+                    Treinar Novamente
+                </button>
+                <button onclick="closeModal()" class="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl font-medium text-sm transition">
+                    Fechar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // BANCO DE DADOS CLÍNICOS DOS PROCEDIMENTOS (CIRURGIA / EMERGÊNCIA)
+        // =========================================================================
+        const PROCEDURES = {
+            cvc_jugular: {
+                id: 'cvc_jugular',
+                shortName: 'Acesso Jugular Interna',
+                title: 'Acesso Venoso Central - Veia Jugular Interna Direita',
+                subtitle: 'Técnica de Seldinger guiada por reparos anatômicos ou ultrassom.',
+                scenario: 'Paciente em choque séptico na sala vermelha necessitando de droga vasoativa (noradrenalina) em acesso venoso profundo.',
+                landmark: 'Ápice do triângulo de Sedillot (formado pelos feixes esternal e clavicular do esternocleidomastoideo e a clavícula), lateral à artéria carótida.',
+                position: 'Decúbito dorsal, Trendelenburg (15° a 30°) para ingurgitamento venoso e prevenção de embolia gasosa, cabeça levemente rodada para a esquerda.',
+                complications: 'Punção arterial (carótida), hematoma cervical, pneumotórax, arritmias pelo fio-guia, embolia gasosa.',
+                targetCoords: { x: 138, y: 115 },
+                targetLabel: 'Triângulo de Sedillot (Jugular D)',
+                vitalsInitial: { hr: 118, spo2: 95, bp: '85/50', rr: 24, status: 'CHOQUE', statusColor: 'rose' },
+                vitalsFinal: { hr: 92, spo2: 98, bp: '115/75', rr: 18, status: 'ESTÁVEL', statusColor: 'emerald' },
+                steps: [
+                    {
+                        materialId: 'epi',
+                        title: 'Paramentação Completa e Degermante',
+                        detail: 'Colocar gorro, máscara, realizar escovação das mãos e vestir avental e luvas estéreis (barreira máxima).',
+                        hint: 'Antes de tocar no paciente de forma invasiva, garanta a barreira estéril máxima (EPI).'
+                    },
+                    {
+                        materialId: 'antiseptic',
+                        title: 'Antissepsia com Clorexidina Alcoólica',
+                        detail: 'Realizar antissepsia ampla da região cervical direita e infraclavicular com clorexidina alcoólica 0,5% ou 2%.',
+                        hint: 'Prepare a pele do paciente com antisséptico antes de colocar os campos.'
+                    },
+                    {
+                        materialId: 'drape',
+                        title: 'Colocação de Campos Estéreis',
+                        detail: 'Posicionar campo fenestrado estéril expondo apenas o triângulo de Sedillot direito.',
+                        hint: 'Isole a área limpa com o campo cirúrgico estéril.'
+                    },
+                    {
+                        materialId: 'anesthetic',
+                        title: 'Anestesia Local (Lidocaína 1% ou 2%)',
+                        detail: 'Realizar botão anestésico na pele e planos profundos no ápice do triângulo de Sedillot, aspirando antes de injetar.',
+                        hint: 'Anestesie a pele e o trajeto antes de introduzir a agulha calibrosa de punção.'
+                    },
+                    {
+                        materialId: 'needle_syringe',
+                        title: 'Punção Venosa com Agulha Introdutora',
+                        detail: 'Puncionar a 30°-45° em direção ao mamilo ipsilateral (direito), mantendo aspiração contínua até refluxo de sangue venoso escuro.',
+                        hint: 'Hora de localizar a veia jugular interna com a agulha de punção e seringa.'
+                    },
+                    {
+                        materialId: 'guidewire',
+                        title: 'Passagem do Fio-Guia (Técnica de Seldinger)',
+                        detail: 'Desconectar a seringa e introduzir o fio-guia metálico (ponta em J) suavemente sem resistência, observando o monitor para arritmias. Retirar a agulha.',
+                        hint: 'Com a agulha na veia, passe o fio-guia metálico por dentro dela.'
+                    },
+                    {
+                        materialId: 'scalpel_dilator',
+                        title: 'Incisão Cutânea e Dilatação',
+                        detail: 'Fazer pequena incisão na pele junto ao fio com bisturi (lâmina 11) e passar o dilatador venoso fazendo movimentos rotatórios. Retirar o dilatador.',
+                        hint: 'Amplie o trajeto subcutâneo usando o bisturi e o dilatador sobre o fio-guia.'
+                    },
+                    {
+                        materialId: 'cvc_catheter',
+                        title: 'Inserção do Cateter Venoso Central',
+                        detail: 'Passar o cateter de duplo/triplo lúmen sobre o fio-guia até ~15 cm (junção cavoatrial) e REMOVER O FIO-GUIA completamente.',
+                        hint: 'Introduza o cateter central sobre o fio-guia e lembre-se de retirar o fio!'
+                    },
+                    {
+                        materialId: 'suture_dressing',
+                        title: 'Teste de Fluxo, Fixação e Curativo',
+                        detail: 'Aspirar e salinizar os lumens, fixar o cateter à pele com fio Nylon 3-0, realizar curativo estéril e solicitar RX de tórax.',
+                        hint: 'Finalize fixando o cateter na pele com ponto e aplicando o curativo estéril.'
+                    }
+                ]
+            },
+
+            cvc_subclavia: {
+                id: 'cvc_subclavia',
+                shortName: 'Acesso Subclávia',
+                title: 'Acesso Venoso Central - Veia Subclávia (Via Infraclavicular)',
+                subtitle: 'Punção infraclavicular direita pela técnica de Seldinger.',
+                scenario: 'Paciente politraumatizado com colar cervical (impossibilitando acesso jugular) necessitando de acesso central.',
+                landmark: 'Junção do terço médio com o terço medial da clavícula, 1 a 2 cm abaixo da borda inferior da clavícula, direcionando à fúrcula esternal.',
+                position: 'Decúbito dorsal, Trendelenburg (15°), coxim interescapular opcional (controverso), braço ipsilateral tracionado junto ao corpo.',
+                complications: 'Pneumotórax (maior risco entre os sítios), hemotórax, punção da artéria subclávia (não compressível), lesão do plexo braquial.',
+                targetCoords: { x: 125, y: 145 },
+                targetLabel: 'Região Infraclavicular D',
+                vitalsInitial: { hr: 124, spo2: 94, bp: '80/45', rr: 26, status: 'INSTÁVEL', statusColor: 'rose' },
+                vitalsFinal: { hr: 95, spo2: 98, bp: '110/70', rr: 18, status: 'ESTÁVEL', statusColor: 'emerald' },
+                steps: [
+                    { materialId: 'epi', title: 'Paramentação de Barreira Máxima', detail: 'Gorro, máscara, escovação cirúrgica, avental estéril e luvas estéreis.', hint: 'Inicie com a paramentação estéril completa.' },
+                    { materialId: 'antiseptic', title: 'Antissepsia Infraclavicular e Cervical', detail: 'Clorexidina alcoólica ampla abrangendo regiões supra e infraclavicular.', hint: 'Realize a antissepsia da região torácica superior.' },
+                    { materialId: 'drape', title: 'Campos Estéreis Amplos', detail: 'Cobrir o paciente deixando exposta a clavícula e a fúrcula esternal (ponto de referência).', hint: 'Posicione o campo cirúrgico estéril.' },
+                    { materialId: 'anesthetic', title: 'Anestesia Local e Periósteo', detail: 'Infiltrar lidocaína na pele, subcutâneo e no periósteo da borda inferior da clavícula.', hint: 'Anestesie a pele e o periósteo clavicular com lidocaína.' },
+                    { materialId: 'needle_syringe', title: 'Punção Infraclavicular', detail: 'Introduzir agulha 1-2 cm abaixo da transição terço médio/medial da clavícula, paralela ao plano frontal, apontando para a fúrcula esternal.', hint: 'Puncione abaixo da clavícula apontando para a fúrcula esternal.' },
+                    { materialId: 'guidewire', title: 'Passagem do Fio-Guia', detail: 'Com refluxo venoso livre, introduzir o fio-guia com ponta em J voltada para baixo (direção ao átrio direito) e retirar agulha.', hint: 'Passe o fio-guia metálico pela agulha.' },
+                    { materialId: 'scalpel_dilator', title: 'Incisão e Dilatação', detail: 'Pequena incisão com bisturi na entrada do fio e dilatação cuidadosa (não introduzir todo o dilatador para evitar lesão vascular).', hint: 'Use o bisturi e o dilatador sobre o fio-guia.' },
+                    { materialId: 'cvc_catheter', title: 'Passagem do Cateter e Retirada do Fio', detail: 'Introduzir o cateter até ~15-17 cm e remover completamente o fio-guia.', hint: 'Avance o cateter venoso central e remova o fio-guia.' },
+                    { materialId: 'suture_dressing', title: 'Fixação, Curativo e RX Controle', detail: 'Testar refluxo, salinizar, suturar com Nylon 3-0, curativo estéril e solicitar radiografia de tórax obrigatória.', hint: 'Fixe o cateter com ponto e aplique curativo estéril.' }
+                ]
+            },
+
+            cvc_femoral: {
+                id: 'cvc_femoral',
+                shortName: 'Acesso Femoral',
+                title: 'Acesso Venoso Central - Veia Femoral Direita',
+                subtitle: 'Acesso profundo rápido em emergências ou coagulopatias.',
+                scenario: 'Paciente em parada cardiorrespiratória recente / coagulopatia grave necessitando de acesso central de emergência compressível.',
+                landmark: 'Região inguinal, 1 a 2 cm abaixo do ligamento inguinal, medialmente à pulsaçao da artéria femoral (Mnemônico NAVEL: Nervo, Artéria, Veia, Espaço, Linfático - de lateral para medial).',
+                position: 'Decúbito dorsal horizontal, membro inferior direito em leve abdução e rotação externa.',
+                complications: 'Trombose venosa profunda (TVP), infecção de corrente sanguínea (maior risco), punção da artéria femoral, hematoma retroperitoneal.',
+                targetCoords: { x: 128, y: 278 },
+                targetLabel: 'Trígono Femoral D (Medial à Artéria)',
+                vitalsInitial: { hr: 130, spo2: 92, bp: '75/40', rr: 28, status: 'CRÍTICO', statusColor: 'rose' },
+                vitalsFinal: { hr: 98, spo2: 97, bp: '112/68', rr: 20, status: 'ESTÁVEL', statusColor: 'emerald' },
+                steps: [
+                    { materialId: 'epi', title: 'Paramentação Estéril Completa', detail: 'Gorro, máscara, avental e luvas estéreis.', hint: 'Garanta sua paramentação completa (EPI).' },
+                    { materialId: 'antiseptic', title: 'Antissepsia da Região Inguinal', detail: 'Degermar e aplicar clorexidina alcoólica amplamente na região inguinal e raiz da coxa.', hint: 'Faça a antissepsia da região inguinal.' },
+                    { materialId: 'drape', title: 'Colocação de Campo Estéril', detail: 'Isolar a região inguinal direita com campo estéril.', hint: 'Coloque o campo estéril sobre o paciente.' },
+                    { materialId: 'anesthetic', title: 'Anestesia Local', detail: 'Palpar pulso arterial femoral, infiltrar lidocaína 1 cm medial ao pulso e 1-2 cm abaixo do ligamento inguinal.', hint: 'Anestesie medialmente à artéria femoral.' },
+                    { materialId: 'needle_syringe', title: 'Punção da Veia Femoral', detail: 'Com a mão não dominante palpando a artéria femoral, puncionar 1 cm medial a ela em ângulo de 45° cefálico.', hint: 'Puncione medialmente à artéria femoral com agulha e seringa.' },
+                    { materialId: 'guidewire', title: 'Inserção do Fio-Guia', detail: 'Após refluxo venoso, inserir o fio-guia metálico suavemente e retirar a agulha.', hint: 'Introduza o fio-guia por dentro da agulha.' },
+                    { materialId: 'scalpel_dilator', title: 'Incisão e Dilatação', detail: 'Incisão na pele com bisturi e passagem do dilatador.', hint: 'Dilate o trajeto com bisturi e dilatador.' },
+                    { materialId: 'cvc_catheter', title: 'Introdução do Cateter Femoral', detail: 'Introduzir o cateter totalmente (20 cm) e retirar o fio-guia.', hint: 'Passe o cateter sobre o fio e retire o fio-guia.' },
+                    { materialId: 'suture_dressing', title: 'Fixação e Curativo', detail: 'Testar lumens, fixar com fio Nylon 3-0 e ocluir com curativo estéril.', hint: 'Fixe o cateter com sutura e faça o curativo.' }
+                ]
+            },
+
+            iot: {
+                id: 'iot',
+                shortName: 'Intubação Orotraqueal (IOT)',
+                title: 'Intubação Orotraqueal (Sequência Rápida)',
+                subtitle: 'Via aérea definitiva por laringoscopia direta.',
+                scenario: 'Paciente vítima de TCE grave com rebaixamento do nível de consciência (Glasgow 7), incapaz de proteger via aérea.',
+                landmark: 'Valécula (para lâmina curva Macintosh) ou elevação direta da epiglote (lâmina reta Miller), visualizando as pregas vocais e glote.',
+                position: 'Posição olfativa (Sniffing position): flexão cervical inferior e extensão atlanto-occipital (coxim occipital de ~7-10 cm), alinhando eixos oral, faríngeo e laríngeo.',
+                complications: 'Intubação esofágica (fatal se não reconhecida), intubação seletiva (brônquio fonte direito), trauma dentário/laríngeo, hipóxia, broncoaspiração.',
+                targetCoords: { x: 150, y: 78 },
+                targetLabel: 'Cavidade Oral / Glote',
+                vitalsInitial: { hr: 62, spo2: 84, bp: '155/95', rr: 8, status: 'HIPÓXIA', statusColor: 'rose' },
+                vitalsFinal: { hr: 84, spo2: 99, bp: '125/80', rr: 16, status: 'VENTILADO', statusColor: 'emerald' },
+                steps: [
+                    { materialId: 'epi_airway', title: 'EPIs e Preparo do Material (MOVE)', detail: 'Monitorização, Oxigênio, Veia e Equipamentos (testar balonete do tubo, luz do laringoscópio e aspirador). Usar luvas, máscara e óculos.', hint: 'Prepare os EPIs e cheque o material de via aérea.' },
+                    { materialId: 'bvm_o2', title: 'Pré-oxigenação (O2 a 100%)', detail: 'Ofertar O2 a 100% por 3 a 5 minutos com máscara não reinalante ou bolsa-valva-máscara bem acoplada (sem ventilar com pressão positiva na ISR se possível).', hint: 'Pré-oxigene o paciente antes da indução para aumentar a reserva de O2.' },
+                    { materialId: 'rsi_drugs', title: 'Indução e Bloqueio Neuromuscular (ISR)', detail: 'Administrar sedativo/hipnótico (ex: Etomidato ou Cetamina) seguido imediatamente de bloqueador neuromuscular (ex: Succinilcolina ou Rocurônio).', hint: 'Administre as drogas da Sequência Rápida de Intubação (sedativo + bloqueador).' },
+                    { materialId: 'laryngoscope', title: 'Laringoscopia Direta', detail: 'Segurar o laringoscópio com a mão ESQUERDA, entrar pela comissura labial direita afastando a língua para a esquerda até a valécula. Tracionar para cima e para frente (sem alavancar dentes).', hint: 'Realize a laringoscopia com o laringoscópio na mão esquerda para visualizar a glote.' },
+                    { materialId: 'ett_tube', title: 'Passagem do Tubo Orotraqueal e Insuflação do Cuff', detail: 'Introduzir o TOT (7.5-8.0 mulher / 8.0-8.5 homem) passando o cuff 2 cm além das pregas vocais (marca ~21-23 cm nos dentes). Retirar fio-guia e insuflar o cuff.', hint: 'Passe o tubo orotraqueal pela glote e insufle o balonete (cuff).' },
+                    { materialId: 'capnograph_stetho', title: 'Checagem (Capnografia + Ausculta 5 Pontos)', detail: 'Conectar BVM/ventilador, confirmar curva de capnografia (padrão-ouro) e auscultar epigástrio, bases e ápices pulmonares.', hint: 'Confirme o posicionamento do tubo com capnógrafo e estetoscópio.' },
+                    { materialId: 'tube_fixation', title: 'Fixação do Tubo Orotraqueal', detail: 'Fixar o tubo adequadamente com cadarço ou fixador comercial anotando a marcação na rima labial.', hint: 'Finalize fixando o tubo orotraqueal no paciente.' }
+                ]
+            },
+
+            lma: {
+                id: 'lma',
+                shortName: 'Máscara Laríngea',
+                title: 'Inserção de Máscara Laríngea (Dispositivo Supraglótico)',
+                subtitle: 'Via aérea de resgate em via aérea difícil (Não Intubo, Não Ventilo).',
+                scenario: 'Falha em duas tentativas de intubação orotraqueal em paciente anestesiado, mantendo saturação limítrofe. Necessidade imediata de oxigenação.',
+                landmark: 'Hipofaringe, selando ao redor da abertura glótica com a ponta repousando no esfíncter esofágico superior.',
+                position: 'Posição olfativa (leve extensão da cabeça e flexão do pescoço), sem necessidade de laringoscopia.',
+                complications: 'Não protege totalmente contra broncoaspiração (não é via aérea definitiva), deslocamento, laringoespasmo se plano anestésico superficial.',
+                targetCoords: { x: 150, y: 78 },
+                targetLabel: 'Cavidade Oral / Hipofaringe',
+                vitalsInitial: { hr: 115, spo2: 86, bp: '105/65', rr: 6, status: 'RESGATE VA', statusColor: 'amber' },
+                vitalsFinal: { hr: 88, spo2: 98, bp: '120/78', rr: 16, status: 'OXIGENADO', statusColor: 'emerald' },
+                steps: [
+                    { materialId: 'epi_airway', title: 'EPIs e Escolha do Tamanho', detail: 'Selecionar tamanho adequado ao peso (Tamanho 3: 30-50kg; Tamanho 4: 50-70kg; Tamanho 5: 70-100kg).', hint: 'Use os EPIs e separe o material.' },
+                    { materialId: 'bvm_o2', title: 'Oxigenação Inicial', detail: 'Manter oxigenação com bolsa-valva-máscara enquanto prepara o dispositivo supraglótico.', hint: 'Oxigene o paciente antes da inserção.' },
+                    { materialId: 'lma_lubricant', title: 'Preparo e Lubrificação do Cuff', detail: 'Desinsuflar parcialmente/totalmente o manguito (deixando-o liso e sem dobras) e aplicar lubrificante hidrossolúvel apenas na face posterior (dorsal).', hint: 'Prepare e lubrifique a face posterior da máscara laríngea.' },
+                    { materialId: 'lma_device', title: 'Inserção Digital na Hipofaringe', detail: 'Segurar como uma caneta, abrir a boca, pressionar a face posterior contra o palato duro e avançar até sentir resistência firme na hipofaringe.', hint: 'Insira a máscara laríngea deslizando-a pelo palato duro.' },
+                    { materialId: 'syringe_cuff', title: 'Insuflação do Manguito', detail: 'Insuflar o manguito com o volume de ar indicado no tubo (ex: até 30 mL no nº 4) sem segurar o tubo, permitindo que ele se acomode (leve recuo de 1-2 cm).', hint: 'Use a seringa para insuflar o cuff da máscara laríngea.' },
+                    { materialId: 'capnograph_stetho', title: 'Ventilação e Confirmação', detail: 'Acoplar bolsa-valva-máscara, observar expansibilidade torácica, auscultar pulmões/epigástrio e checar capnografia.', hint: 'Ventile e confirme com estetoscópio e capnografia.' },
+                    { materialId: 'tube_fixation', title: 'Fixação e Protetor de Mordedura', detail: 'Inserir protetor de mordedura (bloco de gaze) e fixar a máscara laríngea.', hint: 'Fixe o dispositivo na face do paciente.' }
+                ]
+            },
+
+            chest_tube: {
+                id: 'chest_tube',
+                shortName: 'Drenagem de Tórax',
+                title: 'Drenagem Torácica Fechada em Selo d\'Água',
+                subtitle: 'Toracostomia com dreno tubular (ATLS).',
+                scenario: 'Paciente vítima de ferimento por arma branca em hemitórax direito, apresentando dispneia, murmúrio vesicular abolido e hipertimpanismo à direita (Pneumotórax).',
+                landmark: 'Triângulo de Segurança: 5º espaço intercostal (linha mamilar), entre a borda lateral do músculo peitoral maior (anterior), borda anterior do latíssimo do dorso (posterior) e linha axilar média/anterior. Sempre na BORDA SUPERIOR da costela inferior!',
+                position: 'Decúbito dorsal (ou semi-Fowler 30°), braço ipsilateral abduzido e flexionado atrás da cabeça para expor a axila.',
+                complications: 'Lesão do feixe vasculonervoso intercostal (se puncionar borda inferior da costela), laceração pulmonar/diafragmática/hepática, posição subcutânea, empiema.',
+                targetCoords: { x: 96, y: 185 },
+                targetLabel: '5º EIC - Linha Axilar Média D',
+                vitalsInitial: { hr: 128, spo2: 87, bp: '90/55', rr: 32, status: 'PNEUMOTÓRAX', statusColor: 'rose' },
+                vitalsFinal: { hr: 90, spo2: 98, bp: '122/78', rr: 18, status: 'DRENADO', statusColor: 'emerald' },
+                steps: [
+                    { materialId: 'epi', title: 'Paramentação Cirúrgica Completa', detail: 'Gorro, máscara, escovação, avental e luvas estéreis (procedimento cirúrgico estéril).', hint: 'Vista a paramentação estéril completa.' },
+                    { materialId: 'antiseptic', title: 'Antissepsia Torácica Ampla', detail: 'Antissepsia com clorexidina alcoólica de toda a parede lateral do hemitórax direito (da axila até o rebordo costal).', hint: 'Realize antissepsia ampla no hemitórax direito.' },
+                    { materialId: 'drape', title: 'Campos Estéreis', detail: 'Posicionar campos estéreis expondo o Triângulo de Segurança (5º EIC, linha axilar média).', hint: 'Coloque o campo cirúrgico estéril.' },
+                    { materialId: 'anesthetic', title: 'Anestesia Local até Pleura Parietal', detail: 'Infiltrar lidocaína (com vasoconstritor se disponível) na pele, subcutâneo, plano muscular, periósteo da 6ª costela e pleura parietal (aspirar ar/sangue).', hint: 'Anestesie da pele até a pleura parietal com lidocaína.' },
+                    { materialId: 'scalpel_incision', title: 'Incisão Cutânea Transversa', detail: 'Fazer incisão de 2 a 3 cm paralela às costelas no 5º espaço intercostal (na borda superior da costela inferior).', hint: 'Use o bisturi para fazer a incisão cutânea no 5º EIC.' },
+                    { materialId: 'kelly_clamp', title: 'Divulsão Romba e Exploração Digital', detail: 'Divulsionar planos musculares com pinça Kelly curva fechada e abrindo-a; perfurar a pleura parietal (borda superior da costela) e realizar EXPLORAÇÃO DIGITAL com o dedo indicador (360° para checar aderências).', hint: 'Divulsione com a pinça Kelly e faça a exploração digital da cavidade pleural.' },
+                    { materialId: 'chest_drain_tube', title: 'Inserção do Dreno de Tórax', detail: 'Clampear a ponta distal do dreno (28-32 Fr), guiar a ponta proximal com pinça Kelly para posterior e superior (ápice) até que todos os furos estejam dentro da cavidade pleural.', hint: 'Introduza o dreno de tórax direcionado para posterior e superior.' },
+                    { materialId: 'water_seal', title: 'Conexão ao Sistema de Selo d\'Água', detail: 'Conectar o dreno ao frasco coletor preenchido com soro/água estéril (haste submersa 2 cm), desclampear e observar oscilação da coluna líquida e borbulhamento.', hint: 'Conecte o dreno ao frasco de selo d\'água.' },
+                    { materialId: 'suture_dressing', title: 'Fixação (Ponto em U / Bailarina) e Curativo', detail: 'Fixar o dreno firmemente à pele com fio Nylon 0 ou 2-0 (ponto de fixação + ponto em U para retirada futura), fazer curativo oclusivo e solicitar RX de tórax.', hint: 'Finalize suturando o dreno à pele e aplicando curativo.' }
+                ]
+            }
+        };
+
+        // =========================================================================
+        // BANDEJA DE MATERIAIS DISPONÍVEIS
+        // =========================================================================
+        const ALL_MATERIALS = [
+            // Paramentação e Preparo
+            { id: 'epi', name: 'EPIs Estéreis (Avental/Luva)', icon: 'fa-shirt', category: 'Preparo' },
+            { id: 'epi_airway', name: 'EPIs + Cheque Material', icon: 'fa-mask-face', category: 'Preparo' },
+            { id: 'antiseptic', name: 'Clorexidina Alcoólica', icon: 'fa-pump-soap', category: 'Preparo' },
+            { id: 'drape', name: 'Campo Estéril', icon: 'fa-rug', category: 'Preparo' },
+            { id: 'anesthetic', name: 'Lidocaína + Seringa', icon: 'fa-syringe', category: 'Anestesia' },
+            
+            // Materiais de Acesso Central
+            { id: 'needle_syringe', name: 'Agulha Punção + Seringa', icon: 'fa-eye-dropper', category: 'Punção' },
+            { id: 'guidewire', name: 'Fio-Guia Metálico (J)', icon: 'fa-wave-square', category: 'Seldinger' },
+            { id: 'scalpel_dilator', name: 'Bisturi + Dilatador', icon: 'fa-pen-nib', category: 'Seldinger' },
+            { id: 'cvc_catheter', name: 'Cateter Venoso Central', icon: 'fa-code-branch', category: 'Dispositivo' },
+            
+            // Materiais de Via Aérea
+            { id: 'bvm_o2', name: 'Bolsa-Valva-Máscara (O2)', icon: 'fa-lungs', category: 'Via Aérea' },
+            { id: 'rsi_drugs', name: 'Sedativo + Bloqueador (ISR)', icon: 'fa-vial', category: 'Medicação' },
+            { id: 'laryngoscope', name: 'Laringoscópio (Mão Esq.)', icon: 'fa-wrench', category: 'Via Aérea' },
+            { id: 'ett_tube', name: 'Tubo Orotraqueal + Cuff', icon: 'fa-grip-lines-vertical', category: 'Dispositivo' },
+            { id: 'lma_lubricant', name: 'Lubrificante Hidrossolúvel', icon: 'fa-droplet', category: 'Via Aérea' },
+            { id: 'lma_device', name: 'Máscara Laríngea (LMA)', icon: 'fa-head-side-mask', category: 'Dispositivo' },
+            { id: 'syringe_cuff', name: 'Seringa (Insuflar Cuff)', icon: 'fa-syringe', category: 'Via Aérea' },
+            { id: 'capnograph_stetho', name: 'Capnógrafo + Estetoscópio', icon: 'fa-stethoscope', category: 'Checagem' },
+            { id: 'tube_fixation', name: 'Cadarço / Fixador Tubo', icon: 'fa-tape', category: 'Finalização' },
+
+            // Materiais de Drenagem de Tórax
+            { id: 'scalpel_incision', name: 'Bisturi (Lâmina 11/24)', icon: 'fa-scalpel', category: 'Cirúrgico' },
+            { id: 'kelly_clamp', name: 'Pinça Kelly + Dedo (Divulsão)', icon: 'fa-scissors', category: 'Cirúrgico' },
+            { id: 'chest_drain_tube', name: 'Dreno de Tórax (28-32 Fr)', icon: 'fa-arrows-up-down', category: 'Dispositivo' },
+            { id: 'water_seal', name: 'Frasco Selo d\'Água', icon: 'fa-bottle-water', category: 'Dispositivo' },
+
+            // Finalização Comum
+            { id: 'suture_dressing', name: 'Fio Sutura + Curativo', icon: 'fa-bandage', category: 'Finalização' }
+        ];
+
+        // =========================================================================
+        // ESTADO GLOBAL DA APLICAÇÃO
+        // =========================================================================
+        let currentMode = 'sim'; // 'sim' ou 'study'
+        let currentProcId = 'cvc_jugular';
+        let currentStepIndex = 0;
+        let errorsCount = 0;
+        let showHint = true;
+        let draggedMaterialId = null;
+
+        // =========================================================================
+        // INICIALIZAÇÃO
+        // =========================================================================
+        window.onload = function() {
+            renderProcedureSelector();
+            selectProcedure('cvc_jugular');
+            setupDragAndDrop();
+        };
+
+        // Renderiza os botões de procedimentos no topo
+        function renderProcedureSelector() {
+            const container = document.getElementById('procedure-selector');
+            container.innerHTML = '';
+            Object.values(PROCEDURES).forEach(proc => {
+                const btn = document.createElement('button');
+                btn.id = `proc-btn-${proc.id}`;
+                btn.onclick = () => selectProcedure(proc.id);
+                btn.className = `px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all border ${
+                    proc.id === currentProcId 
+                    ? 'bg-sky-500/20 text-sky-300 border-sky-500 shadow-sm' 
+                    : 'bg-slate-900/60 text-slate-400 border-slate-700 hover:text-white hover:border-slate-500'
+                }`;
+                btn.innerText = proc.shortName;
+                container.appendChild(btn);
+            });
+        }
+
+        // Alterna entre Modo Simulação e Modo Estudo
+        function setMode(mode) {
+            currentMode = mode;
+            const btnSim = document.getElementById('btn-mode-sim');
+            const btnStudy = document.getElementById('btn-mode-study');
+            const viewSim = document.getElementById('view-sim');
+            const viewStudy = document.getElementById('view-study');
+
+            if (mode === 'sim') {
+                btnSim.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-sky-600 text-white shadow';
+                btnStudy.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 text-slate-400 hover:text-white';
+                viewSim.classList.remove('hidden');
+                viewSim.classList.add('grid');
+                viewStudy.classList.add('hidden');
+                viewStudy.classList.remove('flex');
+            } else {
+                btnStudy.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-sky-600 text-white shadow';
+                btnSim.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 text-slate-400 hover:text-white';
+                viewStudy.classList.remove('hidden');
+                viewStudy.classList.add('flex');
+                viewSim.classList.add('hidden');
+                viewSim.classList.remove('grid');
+                renderStudyView();
+            }
+        }
+
+        // Seleciona um procedimento e reinicia estados
+        function selectProcedure(procId) {
+            currentProcId = procId;
+            renderProcedureSelector();
+            resetSimulation();
+            renderStudyView();
+        }
+
+        // =========================================================================
+        // LÓGICA DA SIMULAÇÃO NO PACIENTE
+        // =========================================================================
+        function resetSimulation() {
+            currentStepIndex = 0;
+            errorsCount = 0;
+            const proc = PROCEDURES[currentProcId];
+
+            // Atualiza textos do cenário
+            document.getElementById('sim-scenario').innerText = proc.scenario;
+            document.getElementById('anatomical-target-badge').innerText = `Alvo: ${proc.targetLabel}`;
+
+            // Atualiza sinais vitais iniciais
+            updateVitalsUI(proc.vitalsInitial);
+
+            // Reseta camadas visuais do boneco
+            resetPatientSVG(proc);
+
+            // Renderiza bandeja de materiais relevante (misturando os necessários + distratores)
+            renderMaterialsTray(proc);
+
+            // Atualiza progresso e dica
+            updateSimulationProgress();
+        }
+
+        function updateVitalsUI(v) {
+            document.getElementById('vital-hr').innerText = v.hr;
+            document.getElementById('vital-spo2').innerText = `${v.spo2}%`;
+            document.getElementById('vital-bp').innerText = v.bp;
+            document.getElementById('vital-rr').innerText = v.rr;
+
+            const badge = document.getElementById('patient-status-badge');
+            badge.innerText = v.status;
+            if (v.statusColor === 'rose') {
+                badge.className = 'px-2 py-0.5 text-xs font-bold rounded bg-rose-500/20 text-rose-400 border border-rose-500/30';
+            } else if (v.statusColor === 'amber') {
+                badge.className = 'px-2 py-0.5 text-xs font-bold rounded bg-amber-500/20 text-amber-400 border border-amber-500/30';
+            } else {
+                badge.className = 'px-2 py-0.5 text-xs font-bold rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+            }
+        }
+
+        function resetPatientSVG(proc) {
+            const { x, y } = proc.targetCoords;
+
+            // Posiciona o marcador de alvo anatômico
+            const ring = document.getElementById('target-ring');
+            const dot = document.getElementById('target-dot');
+            ring.setAttribute('cx', x);
+            ring.setAttribute('cy', y);
+            ring.innerHTML = `<animateTransform attributeName="transform" type="rotate" from="0 ${x} ${y}" to="360 ${x} ${y}" dur="8s" repeatCount="indefinite"/>`;
+            dot.setAttribute('cx', x);
+            dot.setAttribute('cy', y);
+
+            // Esconde camadas de intervenção
+            const anti = document.getElementById('layer-antisepsis');
+            anti.setAttribute('cx', x);
+            anti.setAttribute('cy', y);
+            anti.style.opacity = '0';
+
+            const drape = document.getElementById('layer-drape');
+            const drapeHole = document.getElementById('drape-hole');
+            drapeHole.setAttribute('cx', x);
+            drapeHole.setAttribute('cy', y);
+            drape.style.opacity = '0';
+
+            const device = document.getElementById('layer-device');
+            device.style.opacity = '0';
+            device.innerHTML = '';
+
+            // Rosto acordado
+            document.getElementById('face-awake').classList.remove('hidden');
+            document.getElementById('face-sedated').classList.add('hidden');
+        }
+
+        // Monta a bandeja com os materiais do procedimento + alguns distratores clínicos
+        function renderMaterialsTray(proc) {
+            const tray = document.getElementById('materials-tray');
+            tray.innerHTML = '';
+
+            const requiredIds = new Set(proc.steps.map(s => s.materialId));
+            // Adiciona 4 distratores para desafiar o aluno
+            const distractors = ALL_MATERIALS.filter(m => !requiredIds.has(m.id)).slice(0, 4);
+            const trayItems = [...ALL_MATERIALS.filter(m => requiredIds.has(m.id)), ...distractors];
+
+            // Embaralha levemente os itens para não ficar na ordem óbvia
+            trayItems.sort(() => Math.random() - 0.5);
+
+            trayItems.forEach(mat => {
+                const card = document.createElement('div');
+                card.draggable = true;
+                card.dataset.materialId = mat.id;
+                card.className = 'material-card bg-slate-900 hover:bg-slate-700/80 border border-slate-700 hover:border-sky-500/60 rounded-xl p-3 flex flex-col items-center justify-center text-center cursor-grab active:cursor-grabbing transition-all shadow-sm group';
+                
+                // Clique direto também aplica o material (ótimo para mobile/touch)
+                card.onclick = () => attemptUseMaterial(mat.id);
+
+                // Eventos Drag
+                card.ondragstart = (e) => {
+                    draggedMaterialId = mat.id;
+                    e.dataTransfer.setData('text/plain', mat.id);
+                    card.classList.add('opacity-50');
+                };
+                card.ondragend = () => {
+                    card.classList.remove('opacity-50');
+                    document.getElementById('patient-dropzone').classList.remove('drop-zone-active');
+                };
+
+                card.innerHTML = `
+                    <div class="w-10 h-10 rounded-lg bg-slate-800 group-hover:bg-sky-500/20 text-sky-400 flex items-center justify-center mb-2 text-lg transition-colors">
+                        <i class="fa-solid ${mat.icon}"></i>
+                    </div>
+                    <span class="text-xs font-semibold text-slate-200 leading-tight">${mat.name}</span>
+                    <span class="text-[10px] text-slate-500 mt-1">${mat.category}</span>
+                `;
+                tray.appendChild(card);
+            });
+        }
+
+        // Configura a área do paciente para receber Drag & Drop
+        function setupDragAndDrop() {
+            const dropzone = document.getElementById('patient-dropzone');
+
+            dropzone.ondragover = (e) => {
+                e.preventDefault();
+                dropzone.classList.add('drop-zone-active');
+            };
+
+            dropzone.ondragleave = () => {
+                dropzone.classList.remove('drop-zone-active');
+            };
+
+            dropzone.ondrop = (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('drop-zone-active');
+                const matId = e.dataTransfer.getData('text/plain') || draggedMaterialId;
+                if (matId) {
+                    attemptUseMaterial(matId);
+                }
+            };
+        }
+
+        // Valida a ação do usuário no boneco
+        function attemptUseMaterial(materialId) {
+            const proc = PROCEDURES[currentProcId];
+            if (currentStepIndex >= proc.steps.length) return;
+
+            const expectedStep = proc.steps[currentStepIndex];
+            const dropzone = document.getElementById('patient-dropzone');
+
+            if (materialId === expectedStep.materialId) {
+                // ACERTO!
+                dropzone.classList.add('drop-zone-success');
+                setTimeout(() => dropzone.classList.remove('drop-zone-success'), 500);
+
+                showPatientToast(`✓ ${expectedStep.title}`, 'success');
+                applyVisualEffectOnPatient(materialId, proc);
+
+                currentStepIndex++;
+                updateSimulationProgress();
+
+                // Verifica se concluiu todo o procedimento
+                if (currentStepIndex >= proc.steps.length) {
+                    updateVitalsUI(proc.vitalsFinal);
+                    setTimeout(() => showCompletionModal(proc), 700);
+                }
+            } else {
+                // ERRO!
+                errorsCount++;
+                dropzone.classList.add('drop-zone-error');
+                setTimeout(() => dropzone.classList.remove('drop-zone-error'), 500);
+
+                const wrongMat = ALL_MATERIALS.find(m => m.id === materialId);
+                showPatientToast(`✗ Sequência incorreta! "${wrongMat ? wrongMat.name : ''}" não é o passo atual.`, 'error');
+                updateSimulationProgress();
+            }
+        }
+
+        // Atualiza o visual do boneco SVG conforme o passo realizado
+        function applyVisualEffectOnPatient(materialId, proc) {
+            const { x, y } = proc.targetCoords;
+
+            if (materialId === 'antiseptic') {
+                document.getElementById('layer-antisepsis').style.opacity = '0.45';
+            }
+            if (materialId === 'drape') {
+                document.getElementById('layer-drape').style.opacity = '1';
+            }
+            if (materialId === 'rsi_drugs' || materialId === 'lma_device') {
+                document.getElementById('face-awake').classList.add('hidden');
+                document.getElementById('face-sedated').classList.remove('hidden');
+            }
+            if (materialId === 'cvc_catheter') {
+                const device = document.getElementById('layer-device');
+                device.innerHTML = `
+                    <path d="M ${x} ${y} Q ${x-15} ${y+35} ${x-25} ${y+65}" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+                    <circle cx="${x}" cy="${y}" r="5" fill="#0284c7"/>
+                    <line x1="${x-25}" y1="${y+65}" x2="${x-32}" y2="${y+80}" stroke="#f43f5e" stroke-width="3"/>
+                    <line x1="${x-25}" y1="${y+65}" x2="${x-18}" y2="${y+80}" stroke="#3b82f6" stroke-width="3"/>
+                `;
+                device.style.opacity = '1';
+            }
+            if (materialId === 'ett_tube' || materialId === 'lma_device') {
+                const device = document.getElementById('layer-device');
+                device.innerHTML = `
+                    <path d="M 150 80 Q 175 85 185 120" fill="none" stroke="#f8fafc" stroke-width="6" stroke-linecap="round"/>
+                    <rect x="180" y="118" width="12" height="14" rx="2" fill="#38bdf8"/>
+                `;
+                device.style.opacity = '1';
+            }
+            if (materialId === 'chest_drain_tube' || materialId === 'water_seal') {
+                const device = document.getElementById('layer-device');
+                device.innerHTML = `
+                    <path d="M ${x} ${y} Q ${x-35} ${y+40} ${x-45} ${y+110}" fill="none" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/>
+                    <rect x="${x-62}" y="${y+110}" width="34" height="45" rx="4" fill="#0ea5e9" opacity="0.7" stroke="#bae6fd" stroke-width="2"/>
+                `;
+                device.style.opacity = '1';
+            }
+        }
+
+        function showPatientToast(msg, type) {
+            const toast = document.getElementById('patient-feedback-toast');
+            toast.innerText = msg;
+            toast.classList.remove('hidden', 'bg-emerald-600', 'bg-rose-600', 'text-white');
+            
+            if (type === 'success') {
+                toast.classList.add('bg-emerald-600', 'text-white');
+            } else {
+                toast.classList.add('bg-rose-600', 'text-white');
+            }
+
+            clearTimeout(window.toastTimeout);
+            window.toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 2600);
+        }
+
+        function updateSimulationProgress() {
+            const proc = PROCEDURES[currentProcId];
+            const total = proc.steps.length;
+            const pct = Math.round((currentStepIndex / total) * 100);
+
+            document.getElementById('sim-progress-bar').style.width = `${pct}%`;
+            document.getElementById('sim-step-counter').innerText = `Passo ${currentStepIndex} de ${total}`;
+            document.getElementById('sim-errors-counter').innerText = `Erros: ${errorsCount}`;
+
+            const instrEl = document.getElementById('sim-current-instruction');
+            if (currentStepIndex < total) {
+                if (showHint) {
+                    instrEl.innerText = proc.steps[currentStepIndex].hint;
+                    instrEl.classList.remove('italic', 'text-slate-400');
+                } else {
+                    instrEl.innerText = 'Modo Prova (Dica oculta): Escolha o próximo material da sequência.';
+                    instrEl.classList.add('italic', 'text-slate-400');
+                }
+            } else {
+                instrEl.innerText = 'Todos os passos foram executados com sucesso!';
+            }
+        }
+
+        function toggleHint() {
+            showHint = !showHint;
+            document.getElementById('btn-toggle-hint').innerText = showHint ? 'Ocultar Dica' : 'Mostrar Dica';
+            updateSimulationProgress();
+        }
+
+        function showCompletionModal(proc) {
+            const total = proc.steps.length;
+            const score = Math.max(0, Math.round(((total - errorsCount) / total) * 100));
+            document.getElementById('modal-score').innerText = `${score}%`;
+            document.getElementById('modal-errors').innerText = errorsCount;
+            document.getElementById('modal-summary-text').innerText = `Você finalizou o protocolo de ${proc.title}.`;
+            document.getElementById('completion-modal').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('completion-modal').classList.add('hidden');
+        }
+
+        function closeModalAndReset() {
+            closeModal();
+            resetSimulation();
+        }
+
+        // =========================================================================
+        // LÓGICA DO MODO ESTUDO (CHECKLIST PASSO A PASSO)
+        // =========================================================================
+        function renderStudyView() {
+            const proc = PROCEDURES[currentProcId];
+            document.getElementById('study-title').innerText = proc.title;
+            document.getElementById('study-subtitle').innerText = proc.subtitle;
+            document.getElementById('study-landmark').innerText = proc.landmark;
+            document.getElementById('study-position').innerText = proc.position;
+            document.getElementById('study-complications').innerText = proc.complications;
+
+            const listContainer = document.getElementById('study-steps-list');
+            listContainer.innerHTML = '';
+
+            proc.steps.forEach((step, idx) => {
+                const mat = ALL_MATERIALS.find(m => m.id === step.materialId);
+                const item = document.createElement('label');
+                item.className = 'flex items-start gap-3.5 bg-slate-900/70 hover:bg-slate-900 border border-slate-700/80 rounded-xl p-4 cursor-pointer transition-all';
+                item.innerHTML = `
+                    <input type="checkbox" class="study-checkbox mt-1 w-5 h-5 rounded border-slate-600 text-sky-500 focus:ring-sky-500 bg-slate-800">
+                    <div class="flex-1">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-bold text-sm text-white">
+                                <span class="text-sky-400 mr-1.5">${idx + 1}.</span> ${step.title}
+                            </span>
+                            <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 flex items-center gap-1.5">
+                                <i class="fa-solid ${mat ? mat.icon : 'fa-check'} text-sky-400"></i> ${mat ? mat.name : ''}
+                            </span>
+                        </div>
+                        <p class="text-xs sm:text-sm text-slate-400 mt-1.5 leading-relaxed">${step.detail}</p>
+                    </div>
+                `;
+                listContainer.appendChild(item);
+            });
+        }
+
+        function toggleAllStudyChecks(checked) {
+            document.querySelectorAll('.study-checkbox').forEach(cb => cb.checked = checked);
+        }
+    </script>
+</body>
+</html>
